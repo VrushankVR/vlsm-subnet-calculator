@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VLSM_CALC.exe — Subnet Allocator</title>
+  <meta name="description" content="Variable Length Subnet Masking (VLSM) calculator. Enter a base network and host requirements to automatically allocate optimal subnets." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300ff41' stroke-width='2'><rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8M12 17v4'/></svg>" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+<!-- Matrix rain canvas -->
+<canvas id="matrix-canvas"></canvas>
+
+<div class="page-wrapper">
+
+  <!-- =========================================================
+       HEADER
+  ========================================================= -->
+  <header>
+    <div class="header-badge">
+      <span>█</span> VLSM_CALC.exe v1.0 // SYSTEM ONLINE
+    </div>
+    <h1>VLSM Subnet Calculator</h1>
+    <p class="subtitle">
+      INPUT: base network + host requirements per subnet.<br>
+      ALGO: greedy largest-first VLSM allocation. OUTPUT: optimised address map.
+    </p>
+  </header>
+
+  <!-- =========================================================
+       ERROR BANNER
+  ========================================================= -->
+  <div id="error-banner" role="alert" aria-live="polite">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/>
+      <line x1="12" y1="16" x2="12.01" y2="16"/>
+    </svg>
+    <span id="error-msg"></span>
+  </div>
+
+  <!-- =========================================================
+       INPUT AREA
+  ========================================================= -->
+  <div class="main-grid">
+
+    <!-- Left: Base network + quick examples -->
+    <div class="card">
+      <div class="section-label">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 21h8M12 17v4"/>
+        </svg>
+        Base Network
+      </div>
+
+      <div class="network-row">
+        <label for="network-input">Network Address (CIDR)</label>
+        <div class="network-input-group">
+          <input
+            type="text"
+            id="network-input"
+            placeholder="192.168.1.0/24"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Base network in CIDR notation"
+          />
+        </div>
+      </div>
+
+      <div class="section-label" style="margin-top:1.4rem;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        Quick Examples
+      </div>
+
+      <div class="btn-row" style="flex-wrap:wrap;">
+        <button class="btn btn-secondary btn-sm" data-example="0">/24 — 4 subnets</button>
+        <button class="btn btn-secondary btn-sm" data-example="1">/16 — 5 subnets</button>
+        <button class="btn btn-secondary btn-sm" data-example="2">/20 — 4 subnets</button>
+      </div>
+
+      <!-- Protocol reference info -->
+      <div style="margin-top:1.8rem; padding-top:1.2rem; border-top: 1px solid var(--border);">
+        <div class="section-label">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/>
+            <line x1="12" y1="8" x2="12.01" y2="8"/>
+          </svg>
+          How VLSM Works
+        </div>
+        <div style="font-size:0.8rem; color:var(--text-secondary); line-height:1.7;">
+          <p>Subnets are sorted <strong style="color:var(--text-label)">largest first</strong>, then allocated sequentially in the address space. Each block is sized to the nearest power-of-2 that fits the required hosts.</p>
+          <p style="margin-top:0.6rem;">Results include subnet mask, wildcard, first/last host, broadcast, and space efficiency for each block.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Subnet rows -->
+    <div class="card">
+      <div class="section-label">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        Subnet Requirements
+      </div>
+
+      <!-- Column headers -->
+      <div style="display:grid; grid-template-columns:1fr 120px 32px; gap:0.5rem; margin-bottom:0.35rem; padding: 0 0 0 0;">
+        <span style="font-size:0.7rem; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--text-muted);">Name</span>
+        <span style="font-size:0.7rem; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--text-muted);">Hosts Req.</span>
+        <span></span>
+      </div>
+
+      <div id="subnet-list" aria-label="Subnet requirements list"></div>
+
+      <!-- Add row / clear -->
+      <div class="btn-row" style="margin-top:0.85rem;">
+        <button class="btn btn-secondary btn-sm" id="add-row-btn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          Add Subnet
+        </button>
+        <button class="btn btn-ghost btn-sm" id="clear-all-btn">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calculate button (full-width, centered) -->
+  <div style="text-align:center; margin-bottom: 2rem;">
+    <button class="btn btn-primary" id="calc-btn" style="padding: 0.75rem 2.8rem; font-size:0.95rem;">
+      <div class="spinner"></div>
+      <svg class="btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      </svg>
+      <span class="btn-label">Calculate Subnets</span>
+    </button>
+    <p style="margin-top:0.55rem; font-size:0.73rem; color:var(--text-muted);">
+      Keyboard shortcut: <kbd style="font-family:var(--font-mono); background:var(--bg-card); border:1px solid var(--border); border-radius:4px; padding:0.1rem 0.4rem;">Ctrl+Enter</kbd>
+    </p>
+  </div>
+
+  <!-- =========================================================
+       RESULTS
+  ========================================================= -->
+  <section id="results-section" aria-live="polite" aria-label="Calculation results">
+
+    <!-- Stats row -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <span class="stat-value" id="stat-subnets">—</span>
+        <span class="stat-label">Subnets Allocated</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value cyan" id="stat-total">—</span>
+        <span class="stat-label">Total Addresses</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value amber" id="stat-allocated">—</span>
+        <span class="stat-label">Addresses Used</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value green" id="stat-remaining">—</span>
+        <span class="stat-label">Addresses Free</span>
+      </div>
+    </div>
+
+    <!-- Results table -->
+    <div class="card" style="padding:0;">
+      <div class="table-wrapper">
+        <table id="results-table" aria-label="VLSM allocation results">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>CIDR Block</th>
+              <th>Subnet Mask</th>
+              <th>Wildcard</th>
+              <th>Usable Hosts</th>
+              <th>First Host</th>
+              <th>Last Host</th>
+              <th>Broadcast</th>
+              <th>Efficiency</th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Unallocated blocks -->
+    <div id="unallocated-section">
+      <div class="section-label" style="margin-bottom:0.5rem;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+          <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+        Unallocated Address Space
+      </div>
+      <div class="unallocated-list" id="unallocated-list"></div>
+    </div>
+
+    <!-- Export tools -->
+    <div class="export-bar">
+      <button class="btn btn-secondary btn-sm" id="copy-json-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>
+        Copy JSON
+      </button>
+      <button class="btn btn-secondary btn-sm" id="export-csv-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        Export CSV
+      </button>
+    </div>
+
+  </section>
+
+</div><!-- /page-wrapper -->
+
+<!-- =========================================================
+     TOAST
+========================================================= -->
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/static/app.js"></script>
+
+<!-- Matrix rain animation -->
+<script>
+(function() {
+  const canvas = document.getElementById('matrix-canvas');
+  const ctx    = canvas.getContext('2d');
+
+  // Matrix chars — katakana + latin + digits
+  const chars = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789ABCDEF';
+  const charArr = chars.split('');
+
+  let cols, drops;
+  const fontSize = 14;
+
+  function init() {
+    canvas.width  = window.innerWidth;
+    canvas.height = window.innerHeight;
+    cols  = Math.floor(canvas.width / fontSize);
+    drops = Array(cols).fill(1);
+  }
+
+  function draw() {
+    // Semi-transparent black fade
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.045)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#00ff41';
+    ctx.font      = fontSize + 'px Share Tech Mono, monospace';
+
+    drops.forEach((y, i) => {
+      const ch = charArr[Math.floor(Math.random() * charArr.length)];
+      const x  = i * fontSize;
+      // Bright head
+      ctx.fillStyle = (Math.random() > 0.95) ? '#ffffff' : '#00ff41';
+      ctx.fillText(ch, x, y * fontSize);
+
+      if (y * fontSize > canvas.height && Math.random() > 0.975) {
+        drops[i] = 0;
+      }
+      drops[i]++;
+    });
+  }
+
+  init();
+  window.addEventListener('resize', init);
+  setInterval(draw, 45);
+})();
+</script>
+</body>
+</html>
